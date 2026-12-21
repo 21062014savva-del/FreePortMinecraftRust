@@ -1,5 +1,5 @@
 /*
- * FreePort Launcher — нативная оболочка Windows.
+ * FreePort Launcher — нативная оболочка Windows (Unicode/W-версия).
  *
  * Двойной клик по FreePortLauncher.exe:
  *   1) запускает ядро (node.exe server/index.js) без консольного окна;
@@ -9,38 +9,38 @@
  *   4) при закрытии окна останавливает ядро.
  *
  * Сборка (Linux, кросс-компиляция):
- *   python3 -m ziglang cc -target x86_64-windows-gnu -O2 -Wall -mwindows \
- *     -o release/FreePortLauncher.exe shell/shell.c
+ *   python3 -m ziglang cc -target x86_64-windows-gnu -O2 -Wall \
+ *     -Wl,--subsystem,windows -o release/FreePortLauncher.exe shell/shell.c
  */
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 
-#define MUTEX_NAME "Local\\FreePortLauncher_v1"
+#define MUTEX_NAME L"Local\\FreePortLauncher_v1"
 
-static char g_exeDir[MAX_PATH];
+static wchar_t g_exeDir[MAX_PATH];
 
 static void get_exe_dir(void)
 {
-    DWORD n = GetModuleFileNameA(NULL, g_exeDir, MAX_PATH);
+    DWORD n = GetModuleFileNameW(NULL, g_exeDir, MAX_PATH);
     if (n == 0 || n >= MAX_PATH) {
-        strcpy(g_exeDir, ".");
+        wcscpy(g_exeDir, L".");
     }
-    char *p = strrchr(g_exeDir, '\\');
-    if (p) *p = '\0';
+    wchar_t *p = wcsrchr(g_exeDir, L'\\');
+    if (p) *p = L'\0';
 }
 
-static int file_exists(const char *p)
+static int file_exists(const wchar_t *p)
 {
-    DWORD a = GetFileAttributesA(p);
+    DWORD a = GetFileAttributesW(p);
     return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
 }
 
 /* Запуск процесса; hidden=TRUE — без консольного окна */
-static BOOL spawn(const char *cmdline, const char *cwd, BOOL hidden, PROCESS_INFORMATION *pi)
+static BOOL spawn(const wchar_t *cmdline, const wchar_t *cwd, BOOL hidden, PROCESS_INFORMATION *pi)
 {
-    STARTUPINFOA si;
+    STARTUPINFOW si;
     ZeroMemory(&si, sizeof(si));
     si.cb = sizeof(si);
     if (hidden) {
@@ -48,18 +48,18 @@ static BOOL spawn(const char *cmdline, const char *cwd, BOOL hidden, PROCESS_INF
         si.wShowWindow = SW_HIDE;
     }
     ZeroMemory(pi, sizeof(*pi));
-    /* CreateProcessA может менять буфер команды — копируем */
-    char buf[1024];
-    if (strlen(cmdline) >= sizeof(buf)) return FALSE;
-    strcpy(buf, cmdline);
-    return CreateProcessA(NULL, buf, NULL, NULL, FALSE,
+    /* CreateProcessW может менять буфер команды — копируем */
+    wchar_t buf[1024];
+    if (wcslen(cmdline) >= 1024) return FALSE;
+    wcscpy(buf, cmdline);
+    return CreateProcessW(NULL, buf, NULL, NULL, FALSE,
                           hidden ? CREATE_NO_WINDOW : 0,
                           NULL, cwd, &si, pi);
 }
 
-static int read_port(const char *file)
+static int read_port(const wchar_t *file)
 {
-    FILE *f = fopen(file, "r");
+    FILE *f = _wfopen(file, L"r");
     if (!f) return 0;
     int port = 0;
     if (fscanf(f, "%d", &port) != 1) port = 0;
@@ -68,17 +68,17 @@ static int read_port(const char *file)
 }
 
 /* Ищем Chromium-браузер для режима приложения (--app) */
-static int find_browser(char *out, DWORD outSize)
+static int find_browser(wchar_t *out, DWORD outSize)
 {
-    const char *local = getenv("LOCALAPPDATA");
-    const char *pf86 = getenv("ProgramFiles(x86)");
-    const char *pf = getenv("ProgramFiles");
-    const char *suffixes[] = {
-        "\\Microsoft\\Edge\\Application\\msedge.exe",
-        "\\Google\\Chrome\\Application\\chrome.exe",
+    const wchar_t *local = _wgetenv(L"LOCALAPPDATA");
+    const wchar_t *pf86 = _wgetenv(L"ProgramFiles(x86)");
+    const wchar_t *pf = _wgetenv(L"ProgramFiles");
+    const wchar_t *suffixes[] = {
+        L"\\Microsoft\\Edge\\Application\\msedge.exe",
+        L"\\Google\\Chrome\\Application\\chrome.exe",
         NULL,
     };
-    const char *roots[3];
+    const wchar_t *roots[3];
     int i, s;
 
     roots[0] = local;
@@ -88,35 +88,36 @@ static int find_browser(char *out, DWORD outSize)
     for (i = 0; i < 3; i++) {
         if (!roots[i]) continue;
         for (s = 0; suffixes[s]; s++) {
-            snprintf(out, outSize, "%s%s", roots[i], suffixes[s]);
+            swprintf(out, outSize, L"%ls%ls", roots[i], suffixes[s]);
             if (file_exists(out)) return 1;
         }
     }
     /* Явные типовые пути на всякий случай */
     {
-        const char *extra[] = {
-            "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-            "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-            "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-            "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+        const wchar_t *extra[] = {
+            L"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+            L"C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+            L"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+            L"C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
             NULL,
         };
         for (s = 0; extra[s]; s++) {
-            snprintf(out, outSize, "%s", extra[s]);
+            wcsncpy(out, extra[s], outSize - 1);
+            out[outSize - 1] = L'\0';
             if (file_exists(out)) return 1;
         }
     }
-    out[0] = '\0';
+    out[0] = L'\0';
     return 0;
 }
 
 int main(void)
 {
-    HANDLE mutex = CreateMutexA(NULL, FALSE, MUTEX_NAME);
+    HANDLE mutex = CreateMutexW(NULL, FALSE, MUTEX_NAME);
     if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
-        MessageBoxA(NULL,
-                    "FreePort Launcher уже запущен.",
-                    "FreePort Launcher",
+        MessageBoxW(NULL,
+                    L"FreePort Launcher уже запущен.",
+                    L"FreePort Launcher",
                     MB_OK | MB_ICONINFORMATION);
         CloseHandle(mutex);
         return 0;
@@ -124,41 +125,41 @@ int main(void)
 
     get_exe_dir();
 
-    char nodePath[MAX_PATH];
-    char scriptPath[MAX_PATH];
-    char dataDir[MAX_PATH];
-    char portFile[MAX_PATH];
-    snprintf(nodePath, sizeof(nodePath), "%s\\node.exe", g_exeDir);
-    snprintf(scriptPath, sizeof(scriptPath), "%s\\server\\index.js", g_exeDir);
-    snprintf(dataDir, sizeof(dataDir), "%s\\data", g_exeDir);
-    snprintf(portFile, sizeof(portFile), "%s\\port.txt", dataDir);
+    wchar_t nodePath[MAX_PATH];
+    wchar_t scriptPath[MAX_PATH];
+    wchar_t dataDir[MAX_PATH];
+    wchar_t portFile[MAX_PATH];
+    swprintf(nodePath, MAX_PATH, L"%ls\\node.exe", g_exeDir);
+    swprintf(scriptPath, MAX_PATH, L"%ls\\server\\index.js", g_exeDir);
+    swprintf(dataDir, MAX_PATH, L"%ls\\data", g_exeDir);
+    swprintf(portFile, MAX_PATH, L"%ls\\port.txt", dataDir);
 
     if (!file_exists(nodePath)) {
-        MessageBoxA(NULL,
-                    "Не найден node.exe рядом с FreePortLauncher.exe.\n"
-                    "Распакуй всю папку целиком, а не только exe-файл.",
-                    "FreePort Launcher", MB_OK | MB_ICONERROR);
+        MessageBoxW(NULL,
+                    L"Не найден node.exe рядом с FreePortLauncher.exe.\n"
+                    L"Распакуй всю папку целиком, а не только exe-файл.",
+                    L"FreePort Launcher", MB_OK | MB_ICONERROR);
         return 1;
     }
     if (!file_exists(scriptPath)) {
-        MessageBoxA(NULL,
-                    "Не найдена папка server.\n"
-                    "Распакуй всю папку целиком, а не только exe-файл.",
-                    "FreePort Launcher", MB_OK | MB_ICONERROR);
+        MessageBoxW(NULL,
+                    L"Не найдена папка server.\n"
+                    L"Распакуй всю папку целиком, а не только exe-файл.",
+                    L"FreePort Launcher", MB_OK | MB_ICONERROR);
         return 1;
     }
 
-    DeleteFileA(portFile);
+    DeleteFileW(portFile);
 
-    char cmdline[1024];
-    snprintf(cmdline, sizeof(cmdline),
-             "\"%s\" \"%s\" --port-file \"%s\"",
+    wchar_t cmdline[1024];
+    swprintf(cmdline, 1024,
+             L"\"%ls\" \"%ls\" --port-file \"%ls\"",
              nodePath, scriptPath, portFile);
 
     PROCESS_INFORMATION nodePi;
     if (!spawn(cmdline, g_exeDir, TRUE, &nodePi)) {
-        MessageBoxA(NULL, "Не удалось запустить ядро (node.exe).",
-                    "FreePort Launcher", MB_OK | MB_ICONERROR);
+        MessageBoxW(NULL, L"Не удалось запустить ядро (node.exe).",
+                    L"FreePort Launcher", MB_OK | MB_ICONERROR);
         return 1;
     }
 
@@ -177,35 +178,35 @@ int main(void)
     if (port <= 0) {
         TerminateProcess(nodePi.hProcess, 1);
         WaitForSingleObject(nodePi.hProcess, 3000);
-        MessageBoxA(NULL,
+        MessageBoxW(NULL,
                     nodeDead
-                        ? "Ядро лаунчера завершило работу сразу после старта.\n"
-                          "Проверь, что рядом лежат папки server, public и node_modules."
-                        : "Ядро лаунчера не запустилось за 30 секунд.",
-                    "FreePort Launcher", MB_OK | MB_ICONERROR);
+                        ? L"Ядро лаунчера завершило работу сразу после старта.\n"
+                          L"Проверь, что рядом лежат папки server, public и node_modules."
+                        : L"Ядро лаунчера не запустилось за 30 секунд.",
+                    L"FreePort Launcher", MB_OK | MB_ICONERROR);
         return 1;
     }
 
-    char url[128];
-    snprintf(url, sizeof(url), "http://127.0.0.1:%d/", port);
+    wchar_t url[128];
+    swprintf(url, 128, L"http://127.0.0.1:%d/", port);
 
-    char browser[MAX_PATH];
+    wchar_t browser[MAX_PATH];
     PROCESS_INFORMATION browserPi;
     ZeroMemory(&browserPi, sizeof(browserPi));
     BOOL haveBrowser = FALSE;
 
-    if (find_browser(browser, sizeof(browser))) {
-        snprintf(cmdline, sizeof(cmdline),
-                 "\"%s\" --app=\"%s\" --user-data-dir=\"%s\\app-profile\" "
-                 "--no-first-run --no-default-browser-check "
-                 "--window-size=1360,860 --window-position=80,50",
+    if (find_browser(browser, MAX_PATH)) {
+        swprintf(cmdline, 1024,
+                 L"\"%ls\" --app=\"%ls\" --user-data-dir=\"%ls\\app-profile\" "
+                 L"--no-first-run --no-default-browser-check "
+                 L"--window-size=1360,860 --window-position=80,50",
                  browser, url, dataDir);
         haveBrowser = spawn(cmdline, g_exeDir, FALSE, &browserPi);
     }
 
     if (!haveBrowser) {
         /* Нет Edge/Chrome — открываем системным браузером */
-        ShellExecuteA(NULL, "open", url, NULL, g_exeDir, SW_SHOWNORMAL);
+        ShellExecuteW(NULL, L"open", url, NULL, g_exeDir, SW_SHOWNORMAL);
     }
 
     /* Держимся, пока открыто окно приложения */
