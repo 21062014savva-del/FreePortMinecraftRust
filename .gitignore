@@ -1,5 +1,9 @@
 node_modules/
 data/
 .minecraft/
+release/
+release-electron/
+*.zip
 *.log
+*.pdb
 .DS_Store

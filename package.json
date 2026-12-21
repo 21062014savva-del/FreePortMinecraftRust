@@ -2,10 +2,11 @@
   "name": "freeport-launcher",
   "version": "0.1.0",
   "description": "FreePort Launcher — лаунчер Minecraft 1.21.11 (Fabric / Forge)",
-  "main": "server/index.js",
+  "main": "electron/main.js",
   "scripts": {
     "start": "node server/index.js",
-    "postinstall": "node scripts/fix-xmcl.js"
+    "postinstall": "node scripts/fix-xmcl.js",
+    "dist:win": "electron-packager . FreePortLauncher --platform=win32 --arch=x64 --out=release-electron --overwrite --electron-version=33.4.11 --ignore=\"^/release\" --ignore=\"^/data\" --ignore=\"^/\\.minecraft\" --ignore=\"^/\\.git\" --ignore=\"^/shell\""
   },
   "license": "MIT",
   "engines": {
@@ -20,5 +21,8 @@
   "overrides": {
     "@xmcl/unzip": "2.2.0",
     "@xmcl/yauzl": "2.10.0"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1"
   }
 }

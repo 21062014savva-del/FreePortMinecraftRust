@@ -289,7 +289,53 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: err.message || 'Внутренняя ошибка' });
 });
 
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`FreePort Launcher запущен: http://localhost:${PORT}`);
-  console.log(`Версия игры: ${MC_VERSION} · данные: ${DATA_DIR}`);
-});
+/**
+ * Запуск HTTP-сервера. Возвращает { server, port }.
+ * @param {number} port 0 — случайный свободный порт
+ * @param {{portFile?: string}} opts portFile — записать фактический порт в файл
+ *   (так нативная оболочка узнаёт, куда открывать окно)
+ */
+function startServer(port, opts = {}) {
+  const basePort = Number.isFinite(port) ? port : Number(process.env.PORT || 3000);
+  return new Promise((resolve, reject) => {
+    const attempt = (p) => {
+      const server = app.listen(p, '0.0.0.0', () => {
+        const actual = server.address().port;
+        if (opts.portFile) {
+          try {
+            fs.mkdirSync(path.dirname(opts.portFile), { recursive: true });
+            fs.writeFileSync(opts.portFile, String(actual));
+          } catch (e) {
+            console.error('Не удалось записать port-file:', e.message);
+          }
+        }
+        console.log(`FreePort Launcher запущен: http://localhost:${actual}`);
+        console.log(`Версия игры: ${MC_VERSION} · данные: ${DATA_DIR}`);
+        resolve({ server, port: actual });
+      });
+      server.on('error', (err) => {
+        if (err.code === 'EADDRINUSE' && p > 0) attempt(p + 1);
+        else reject(err);
+      });
+    };
+    attempt(basePort);
+  });
+}
+
+if (require.main === module) {
+  const pfIdx = process.argv.indexOf('--port-file');
+  const portFile = pfIdx >= 0 ? process.argv[pfIdx + 1] : undefined;
+  if (portFile) {
+    try {
+      fs.unlinkSync(portFile);
+    } catch {
+      /* файла и не было */
+    }
+  }
+  startServer(undefined, { portFile }).catch((e) => {
+    console.error('Не удалось запустить сервер:', e);
+    process.exit(1);
+  });
+}
+
+module.exports = { app, startServer, MC_VERSION };

@@ -18,12 +18,32 @@
 
 ## Запуск
 
-Требуется **Node.js 18+** и интернет.
+### Вариант 1 — готовый .exe (Windows, ничего не надо устанавлять)
+
+Скачай **`FreePortLauncher-win64.zip`**, распакуй всю папку в обычное место
+(Рабочий стол / `C:\FreePortLauncher`, без кириллицы в пути и не в Program Files)
+и запусти **`FreePortLauncher.exe`**. Внутри: встроенный node.exe, ядро и все
+зависимости — двойного клика достаточно.
+
+### Вариант 2 — исходники (нужен Node.js 18+)
 
 ```bash
 npm install
-npm start
+npm start        # → http://localhost:3000
 ```
+
+### Вариант 3 — свой нативный .exe через Electron
+
+На Windows с Node.js:
+
+```bash
+npm install
+npm run dist:win
+# → release-electron\FreePortLauncher-win32-x64\FreePortLauncher.exe
+```
+
+Откроется настоящее окно приложения (не браузер) — сборка включает иконку и
+все файлы лаунчера.
 
 Открой **http://localhost:3000** в браузере (или встроенной странице лаунчера) и жми «Играть».
 
