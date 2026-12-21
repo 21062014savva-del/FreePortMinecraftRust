@@ -342,6 +342,20 @@ async function installForge(session, gameDir, javaPath, forgeShort) {
 }
 
 /**
+ * Докачка/проверка библиотек ФИНАЛЬНОЙ версии (включая библиотеки загрузчика).
+ * Workflow Fabric пишет только version.json, а Forge гарантирует лишь библиотеки
+ * установочного профиля — общая проверка по resolved-версии закрывает обе дыры.
+ */
+async function ensureFinalLibraries(gameDir, versionId, session) {
+  const folder = MinecraftFolder.from(gameDir);
+  const resolved = await Version.parse(folder, versionId);
+  const files = resolveLibraryInstallFiles(resolved.libraries, folder, {});
+  session.setLabel(`Проверка библиотек (${files.length})…`);
+  await execFiles(session, 'final-libs', files);
+  log(`Библиотеки версии ${versionId}: проверено ${files.length}`, 'ok');
+}
+
+/**
  * Полный проход: база (если нужно) + Java + загрузчик (если нужно).
  * Возвращает { javaPath, versionId }.
  */
@@ -354,8 +368,12 @@ async function ensureEverything(loader, settings, session) {
   const needLoader = !status[loader].installed;
 
   if (!needBase && !needLoader) {
-    // Всё уже установлено — просто проверим Java
-    session.steps = [{ id: 'java', label: 'Java' }];
+    // Всё уже установлено — проверим Java и докачаем библиотеки загрузчика,
+    // если их не хватает (workflow писал только version.json)
+    session.steps = [
+      { id: 'java', label: 'Java' },
+      { id: 'finlibs', label: 'Библиотеки' },
+    ];
     session.stage('java', 'Проверка Java…');
     const resolved = await Version.parse(gameDir, MC_VERSION).catch(() => null);
     const javaRes = await ensureJava({
@@ -365,6 +383,10 @@ async function ensureEverything(loader, settings, session) {
       session,
     });
     const versionId = state.getVersionId(gameDir, loader);
+    if (versionId) {
+      session.stage('finlibs', 'Проверка библиотек…');
+      await ensureFinalLibraries(gameDir, versionId, session);
+    }
     return { javaPath: javaRes.path, versionId };
   }
 
@@ -376,6 +398,7 @@ async function ensureEverything(loader, settings, session) {
     steps.push({ id: 'assets', label: 'Ассеты' });
   }
   steps.push({ id: loader, label: loader === 'fabric' ? 'Fabric' : 'Forge' });
+  steps.push({ id: 'finlibs', label: 'Библиотеки' });
   session.steps = steps;
 
   let resolved = null;
@@ -432,6 +455,11 @@ async function ensureEverything(loader, settings, session) {
         : await installForge(session, gameDir, javaRes.path);
   } else {
     versionId = state.getVersionId(gameDir, loader);
+  }
+
+  if (versionId) {
+    session.stage('finlibs', 'Проверка библиотек…');
+    await ensureFinalLibraries(gameDir, versionId, session);
   }
 
   return { javaPath: javaRes.path, versionId };
