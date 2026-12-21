@@ -1,0 +1,5 @@
+node_modules/
+data/
+.minecraft/
+*.log
+.DS_Store
